@@ -1,167 +1,129 @@
-const CSV_URL = new URL("products.csv", window.location.href).toString();
-const CACHE_KEY = "ean-lookup-products-v1";
-const video = document.getElementById("video");
-const videoWrap = document.getElementById("videoWrap");
-const startBtn = document.getElementById("startBtn");
-const stopBtn = document.getElementById("stopBtn");
-const refreshBtn = document.getElementById("refreshBtn");
-const lookupBtn = document.getElementById("lookupBtn");
-const eanInput = document.getElementById("eanInput");
-let products = new Map();
-let reader = null;
-let controls = null;
-let lastScanned = "";
-let lastScanAt = 0;
+
+  const $ = id => document.getElementById(id);
+const products = new Map();
+let scanner = null;
+
+// Kolumnrubriker som känns igen (jämförs utan mellanslag, - och _)
+const COLUMNS = {
+  ean: ['ean', 'eankod', 'eancode', 'ean13', 'streckkod', 'gtin', 'barcode'],
+  sku: ['sku', 'skuid', 'artikelnummer', 'artnr', 'artikelnr'],
+  text: ['varutext', 'benämning', 'artikeltext', 'beskrivning', 'namn', 'text']
+};
+
+// Ledande nollor tas bort så att UPC (12 siffror) matchar EAN-13
+const normalize = value => value.replace(/\D/g, '').replace(/^0+/, '');
 
 function parseCSV(text) {
+  const first = text.split(/\r?\n/)[0];
+  const sep = [';', '\t', ','].find(s => first.includes(s)) || ';';
   const rows = [];
-  let row = [], cell = "", quoted = false;
+  let row = [], field = '', quoted = false;
   for (let i = 0; i < text.length; i++) {
-    const ch = text[i], next = text[i + 1];
-    if (ch === '"' && quoted && next === '"') { cell += '"'; i++; }
-    else if (ch === '"') quoted = !quoted;
-    else if (ch === "," && !quoted) { row.push(cell); cell = ""; }
-    else if ((ch === "\n" || ch === "\r") && !quoted) {
-      if (ch === "\r" && next === "\n") i++;
-      row.push(cell); if (row.some(v => v.trim() !== "")) rows.push(row);
-      row = []; cell = "";
-    } else cell += ch;
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') field += c;
+      else if (text[i + 1] === '"') { field += '"'; i++; }
+      else quoted = false;
+    } else if (c === '"' && field === '') quoted = true;
+    else if (c === sep) { row.push(field); field = ''; }
+    else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
+    else if (c !== '\r') field += c;
   }
-  row.push(cell); if (row.some(v => v.trim() !== "")) rows.push(row);
+  if (field || row.length) { row.push(field); rows.push(row); }
   return rows;
 }
-function normalizeEAN(value) { return String(value || "").replace(/\D/g, ""); }
-function showResult(ean) {
-  const item = products.get(normalizeEAN(ean));
-  const content = document.getElementById("resultContent");
-  const badge = document.getElementById("resultBadge");
-  const title = document.getElementById("resultTitle");
-  if (!normalizeEAN(ean)) return;
-  if (item) {
-    title.textContent = "Produkt hittad";
-    badge.textContent = "Matchning";
-    badge.className = "result-badge good";
-    content.innerHTML = `<div class="sku-label">SKU-ID</div><div class="sku-value"></div><div class="product-name"></div><div class="ean-value"></div>`;
-    content.querySelector(".sku-value").textContent = item.sku;
-    content.querySelector(".product-name").textContent = item.name;
-    content.querySelector(".ean-value").textContent = "EAN: " + normalizeEAN(ean);
-  } else {
-    title.textContent = "Ingen matchning";
-    badge.textContent = "Ej hittad";
-    badge.className = "result-badge bad";
-    content.innerHTML = `<div class="empty-icon">?</div><p></p><p>Kontrollera EAN-koden eller uppdatera CSV-filen.</p>`;
-    content.querySelector("p").textContent = "EAN " + normalizeEAN(ean) + " finns inte i registret.";
-  }
-}
-function setStatus(text) { document.getElementById("connection").textContent = text; }
-function updateCounts() {
-  document.getElementById("productCount").textContent = products.size.toLocaleString("sv-SE");
-}
-function setLoadedMessage(message, good = true) {
-  document.getElementById("loadMessage").textContent = message;
-  const badge = document.getElementById("dataStatus");
-  badge.textContent = good ? "Inläst" : "Fel";
-  badge.className = "result-badge " + (good ? "good" : "bad");
-}
-function loadCSV(text) {
-  const rows = parseCSV(text);
-  if (rows.length < 2) throw new Error("CSV-filen saknar produktrader.");
-  const headers = rows[0].map(h => h.trim().replace(/^\uFEFF/, "").toLowerCase());
-  const eanIndex = headers.indexOf("ean");
-  const skuIndex = headers.indexOf("sku");
-  const nameIndex = headers.indexOf("name") >= 0 ? headers.indexOf("name") : headers.indexOf("product_name");
-  if (eanIndex < 0 || skuIndex < 0 || nameIndex < 0) {
-    throw new Error("Kolumnrubriker måste vara ean,sku,name (eller product_name).");
-  }
-  const next = new Map();
-  rows.slice(1).forEach(row => {
-    const ean = normalizeEAN(row[eanIndex]);
-    if (ean) next.set(ean, { sku: (row[skuIndex] || "").trim(), name: (row[nameIndex] || "").trim() });
-  });
-  if (!next.size) throw new Error("Inga giltiga EAN-koder hittades.");
-  products = next;
-  localStorage.setItem(CACHE_KEY, text);
-  updateCounts();
-}
-async function refreshCSV() {
-  refreshBtn.disabled = true;
-  refreshBtn.textContent = "Hämtar CSV …";
-  try {
-    const response = await fetch(CSV_URL + (CSV_URL.includes("?") ? "&" : "?") + "v=" + Date.now(), { cache: "no-store" });
-    if (!response.ok) throw new Error("Kunde inte hämta products.csv (HTTP " + response.status + ").");
-    const text = await response.text();
-    loadCSV(text);
-    const now = new Date();
-    document.getElementById("lastUpdated").textContent = now.toLocaleTimeString("sv-SE", {hour:"2-digit", minute:"2-digit"});
-    setLoadedMessage("CSV uppdaterad från GitHub " + now.toLocaleString("sv-SE") + ".");
-    setStatus("Redo");
-  } catch (error) {
-    setLoadedMessage(error.message, false);
-    setStatus("Offline/fel");
-    if (!products.size) loadCached();
-  } finally {
-    refreshBtn.disabled = false;
-    refreshBtn.textContent = "↻ Uppdatera CSV från GitHub";
-  }
-}
-function loadCached() {
-  try {
-    const cached = localStorage.getItem(CACHE_KEY);
-    if (!cached) return false;
-    loadCSV(cached);
-    document.getElementById("lastUpdated").textContent = "Lokalt";
-    setLoadedMessage("Visar senast sparade CSV. Tryck på uppdatera för att hämta senaste versionen.");
-    return true;
-  } catch (_) { return false; }
-}
-async function startScanner() {
-  if (!window.ZXingBrowser) {
-    setLoadedMessage("Skanningsbiblioteket kunde inte laddas. Kontrollera internetanslutningen.", false);
-    return;
-  }
-  try {
-    reader = new ZXingBrowser.BrowserMultiFormatReader();
-    const devices = await ZXingBrowser.BrowserCodeReader.listVideoInputDevices();
-    const preferred = devices.find(d => /back|rear|environment/i.test(d.label)) || devices[devices.length - 1];
-    if (!preferred) throw new Error("Ingen kamera hittades.");
-    videoWrap.classList.add("active");
-    controls = await reader.decodeFromVideoDevice(preferred.deviceId, video, (result, err) => {
-      if (result) {
-        const code = result.getText();
-        const now = Date.now();
-        if (code !== lastScanned || now - lastScanAt > 1800) {
-          lastScanned = code; lastScanAt = now;
-          eanInput.value = normalizeEAN(code);
-          showResult(code);
-        }
-      }
-    });
-    startBtn.disabled = true;
-    stopBtn.disabled = false;
-    setStatus("Skannar");
-  } catch (error) {
-    stopScanner();
-    setLoadedMessage(error.message || "Kunde inte starta kameran. Kontrollera kameraåtkomst och HTTPS.", false);
-  }
-}
-function stopScanner() {
-  if (controls) { controls.stop(); controls = null; }
-  if (reader) { reader = null; }
-  if (video.srcObject) video.srcObject.getTracks().forEach(track => track.stop());
-  video.srcObject = null;
-  videoWrap.classList.remove("active");
-  startBtn.disabled = false;
-  stopBtn.disabled = true;
-  setStatus("Redo");
-}
-startBtn.addEventListener("click", startScanner);
-stopBtn.addEventListener("click", stopScanner);
-refreshBtn.addEventListener("click", refreshCSV);
-lookupBtn.addEventListener("click", () => showResult(eanInput.value));
-eanInput.addEventListener("keydown", event => { if (event.key === "Enter") showResult(eanInput.value); });
-window.addEventListener("pagehide", stopScanner);
 
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("service-worker.js").catch(() => {}));
+async function load() {
+  const response = await fetch('sku.csv', { cache: 'no-store' });
+  if (!response.ok) throw new Error('Filen sku.csv hittades inte.');
+  const bytes = await response.arrayBuffer();
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch { text = new TextDecoder('windows-1252').decode(bytes); } // vanlig Excel-CSV
+
+  const [header = [], ...rows] = parseCSV(text.replace(/^\uFEFF/, ''));
+  const names = header.map(h => h.toLowerCase().replace(/[\s_-]/g, ''));
+  const col = key => names.findIndex(n => COLUMNS[key].includes(n));
+  const e = col('ean'), s = col('sku'), t = col('text');
+  if (e < 0 || s < 0 || t < 0) throw new Error('sku.csv måste ha rubrikerna EAN, SKU och Varutext.');
+
+  let damaged = 0;
+  for (const r of rows) {
+    const raw = (r[e] || '').trim();
+    if (/\d[.,]?\d*e\+\d+/i.test(raw)) { damaged++; continue; }
+    const key = normalize(raw);
+    if (!key) continue;
+    if (!products.has(key)) products.set(key, []);
+    products.get(key).push({ sku: (r[s] || '').trim(), text: (r[t] || '').trim() });
+  }
+  $('status').textContent = `${products.size} EAN-koder inlästa` +
+    (damaged ? `. ${damaged} rader är förstörda av Excel (t.ex. 7,3E+12).` : '');
+  $('scan').disabled = false;
 }
-if (!loadCached()) refreshCSV();
+
+function card(title, lines, error) {
+  const div = document.createElement('div');
+  div.className = error ? 'label error' : 'label';
+  ['strong', 'p', 'small'].forEach((tag, i) => {
+    const el = document.createElement(tag);
+    el.textContent = lines[i] === undefined ? '' : i === 0 ? title + lines[i] : lines[i];
+    div.append(el);
+  });
+  return div;
+}
+
+function lookup(code) {
+  if (!products.size) return;
+  const hits = products.get(normalize(code));
+  $('result').replaceChildren(...(hits
+    ? hits.map(h => card('', [h.sku, h.text, 'EAN ' + code]))
+    : [card('', ['Ingen träff', 'Koden finns inte i sku.csv.', 'EAN ' + code], true)]));
+  navigator.vibrate?.(100);
+}
+
+async function stop() {
+  if (!scanner) return;
+  const active = scanner;
+  scanner = null;
+  await active.stop();
+  active.clear();
+  $('scan').textContent = 'Skanna streckkod';
+}
+
+async function start() {
+  if (scanner) return stop();
+  $('scan').disabled = true;
+  $('result').replaceChildren();
+  try {
+    const F = Html5QrcodeSupportedFormats;
+    const next = new Html5Qrcode('reader', {
+      formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E], verbose: false
+    });
+    let done = false;
+    await next.start(
+      { facingMode: 'environment' },
+      { fps: 10, qrbox: (w, h) => ({ width: Math.floor(w * 0.9), height: Math.floor(h * 0.5) }) },
+      async code => {
+        if (done) return;
+        done = true;
+        await stop();
+        lookup(code);
+      }
+    );
+    scanner = next;
+    $('scan').textContent = 'Stäng kameran';
+  } catch (err) {
+    $('result').replaceChildren(card('', ['Ingen kamera', 'Tillåt kameran för sidan i telefonens inställningar och försök igen.', String(err)], true));
+  }
+  $('scan').disabled = false;
+}
+
+$('scan').addEventListener('click', start);
+$('manual').addEventListener('submit', event => {
+  event.preventDefault();
+  stop();
+  lookup($('ean').value.trim());
+});
+
+load().catch(err => { $('status').textContent = err.message; });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
