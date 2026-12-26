@@ -1,6 +1,6 @@
 {
-  "name": "EAN-skanner",
-  "short_name": "EAN-skanner",
+  "name": "EAN-scanner",
+  "short_name": "EAN-scanner",
   "lang": "sv",
   "start_url": "./",
   "scope": "./",
