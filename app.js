@@ -56,7 +56,7 @@ async function load() {
     if (!products.has(key)) products.set(key, []);
     products.get(key).push({ sku: (r[s] || '').trim(), text: (r[t] || '').trim() });
   }
-  $('status').textContent = `${products.size} EAN-koder inlästa` +
+  $('status').textContent = `${products.size} EAN-codes read` +
     (damaged ? `. ${damaged} rader är förstörda av Excel (t.ex. 7,3E+12).` : '');
   $('scan').disabled = false;
 }
