@@ -4,7 +4,7 @@ header{background:#ffcc00;padding:calc(env(safe-area-inset-top) + 16px) 20px 16p
 h1{margin:0;font-size:1.6rem;font-stretch:condensed}
 header p{margin:4px 0 0;font-size:.9rem}
 main{max-width:480px;margin:auto;padding:16px 16px calc(env(safe-area-inset-bottom) + 24px)}
-#reader{overflow:hidden;margin-bottom:12px;background:#000}
+#reader{width:100%;overflow:hidden;margin-bottom:12px}
 button,input{font:inherit;font-size:1.1rem;border-radius:6px;border:2px solid #14213d;padding:14px}
 button{background:#14213d;color:#fff;font-weight:700}
 button:disabled{opacity:.4}
