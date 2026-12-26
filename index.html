@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>EAN-skanner</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#ffcc00">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>EAN-skanner</h1><p id="status">Läser sku.csv …</p></header>
+<main>
+  <div id="reader"></div>
+  <button id="scan" disabled>Skanna streckkod</button>
+  <section id="result" aria-live="polite"></section>
+  <form id="manual">
+    <label for="ean">Eller skriv EAN-numret</label>
+    <div><input id="ean" inputmode="numeric" autocomplete="off"><button>Sök</button></div>
+  </form>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
