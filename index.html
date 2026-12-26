@@ -11,13 +11,13 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><h1>EAN-skanner</h1><p id="status">Läser sku.csv …</p></header>
+<header><h1>EAN-skanner</h1><p id="status">Reading.csv …</p></header>
 <main>
   <div id="reader"></div>
-  <button id="scan" disabled>Skanna streckkod</button>
+  <button id="scan" disabled>Scan barcod</button>
   <section id="result" aria-live="polite"></section>
   <form id="manual">
-    <label for="ean">Eller skriv EAN-numret</label>
+    <label for="ean">Or write EAN-number</label>
     <div><input id="ean" inputmode="numeric" autocomplete="off"><button>Sök</button></div>
   </form>
 </main>
